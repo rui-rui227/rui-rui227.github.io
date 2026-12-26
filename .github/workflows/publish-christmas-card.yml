@@ -1,0 +1,58 @@
+name: publish-christmas-card
+
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-christmas-card.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch christmas-tree.html
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --retry-delay 3 -o christmas-tree.html "https://aka.doubaocdn.com/s/QZBtqMclnH"
+          bytes=$(wc -c < christmas-tree.html)
+          echo "downloaded bytes: $bytes"
+          test "$bytes" -gt 150000
+
+      - name: Commit to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf '' > .nojekyll
+          git add .nojekyll christmas-tree.html
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "Publish christmas-tree.html"
+            git push
+          fi
+
+      - name: Ensure Pages and request build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${{ github.repository }}/pages"
+          code=$(curl -s -o /tmp/pages.json -w "%{http_code}" -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$api")
+          echo "GET pages -> $code"
+          cat /tmp/pages.json || true
+          if [ "$code" = "404" ]; then
+            code=$(curl -s -o /tmp/create.json -w "%{http_code}" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -d '{"build_type":"legacy","source":{"branch":"main","path":"/"}}' "$api")
+            echo "POST pages -> $code"
+            cat /tmp/create.json || true
+          fi
+          code=$(curl -s -o /tmp/build.json -w "%{http_code}" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$api/builds")
+          echo "POST pages/builds -> $code"
+          cat /tmp/build.json || true
